@@ -899,6 +899,121 @@ setup();
 requestAnimationFrame(loop);
 </script>
 </body>
+<style>
+#moon{opacity:0;pointer-events:none;transition:opacity 3.5s ease .4s}
+#moon.on{opacity:1}
+</style>
+<script>
+/* small line shown under the fireworks */
+const MISS = ["Whenever you miss me,", "come and see the flowers"];
+
+/* first screen: only the button */
+$("title").remove();
+$("open").textContent = "Press to open";
+
+/* sky without the moon, and the moon on its own layer */
+const moon = document.createElement("canvas");
+moon.id = "moon"; $("sky").after(moon);
+paintSky = function (w, h) {
+  const r = min(devicePixelRatio || 1, 2), R = rng(9);
+  const prep = k => { k.width = w*r; k.height = h*r; k.style.width = w + "px"; k.style.height = h + "px";
+    const g = k.getContext("2d"); g.scale(r, r); return g; };
+  let g = prep($("sky")), q = g.createLinearGradient(0, 0, 0, h);
+  [[0,"#0b1030"],[.4,"#252058"],[.75,"#5b2f6e"],[1,"#a14e76"]].forEach(s => q.addColorStop(...s));
+  g.fillStyle = q; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 190; i++) {
+    g.globalAlpha = .2 + R()*.6; g.fillStyle = R() < .3 ? "#ffe3c9" : "#fff";
+    g.beginPath(); g.arc(R()*w, R()*R()*h, .4 + R()*.9, 0, TAU); g.fill();
+  }
+  g = prep(moon);
+  const m = min(w, h)*.105, x = w*.8, y = h*.17;
+  q = g.createRadialGradient(x, y, m*.8, x, y, m*4.5);
+  q.addColorStop(0, "rgba(255,236,200,.42)"); q.addColorStop(1, "rgba(255,236,200,0)");
+  g.fillStyle = q; g.fillRect(0, 0, w, h);
+  q = g.createRadialGradient(x - m*.3, y - m*.3, 0, x, y, m);
+  q.addColorStop(0, "#fffaf0"); q.addColorStop(1, "#f1d9b4");
+  g.fillStyle = q; g.beginPath(); g.arc(x, y, m, 0, TAU); g.fill();
+  g.fillStyle = "rgba(190,155,120,.28)";
+  for (const [a, b, c] of [[-.35,-.2,.2],[.25,.3,.26],[.35,-.35,.13],[-.2,.45,.14]]) {
+    g.beginPath(); g.arc(x + a*m, y + b*m, c*m, 0, TAU); g.fill(); }
+  $("stars").innerHTML = "";
+  for (let i = 0; i < 34; i++) {
+    const s = document.createElement("i"), z = 1.5 + R()*2;
+    s.style.cssText = `left:${R()*100}%;top:${R()*62}%;width:${z}px;height:${z}px;` +
+      `animation-delay:-${R()*6}s;animation-duration:${2 + R()*3}s`;
+    $("stars").append(s);
+  }
+};
+paintSky(innerWidth, innerHeight);
+
+/* the bouquet flies together from every direction, then blooms */
+const BUILT = 4.7, START = {5: 0, 4: .4, 6: .7, 3: .9}, drawFlowers = draw;
+let mine = null;
+draw = function () {
+  if (openedAt < 0) return;
+  const g = G, age = clock - openedAt;
+  if (!mine || mine.g !== g) {
+    const R = rng(7), off = new Float32Array(g.nS*3), at = new Float32Array(g.nS);
+    const far = () => { const y = R()*2 - 1, a = R()*TAU, r = Math.sqrt(1 - y*y), d = 6 + R()*4;
+      return [r*sin(a)*d, y*d, r*cos(a)*d]; };
+    for (let i = 0; i < g.nS; i++) { off.set(far(), i*3); at[i] = START[g.M[i]] + R()*1.4; }
+    mine = {g, off, at, P: g.P, orig: g.orig, from: g.orig.map(() => far())};
+  }
+  if (age < BUILT) {
+    const P = new Float32Array(mine.P), {off, at} = mine;
+    for (let i = 0, j = 0; i < g.nS; i++, j += 3) {
+      const k = (age - at[i])/2;
+      if (k <= 0) { P[j] = 0; P[j+1] = -1e6; P[j+2] = 0; continue; }
+      if (k >= 1 || calm) continue;
+      const q = (1 - k)**3, b = q*(1 - q)*1.2;
+      P[j] += off[j]*q + off[j+2]*b; P[j+1] += off[j+1]*q; P[j+2] += off[j+2]*q - off[j]*b;
+    }
+    g.P = P;
+    g.orig = mine.orig.map((o, l) => {
+      const k = (age - 1.4 - l*.15)/2;
+      if (k <= 0) return [0, -1e6, 0];
+      return add(o, mul(mine.from[l], calm ? 0 : .8*max(0, 1 - k)**3));
+    });
+  } else { g.P = mine.P; g.orig = mine.orig; }
+  if (age < BUILT + 2) { bf.x = 6; bf.y = 4; }
+  const real = openedAt;
+  openedAt = age < BUILT ? -1 : real + BUILT;
+  drawFlowers();
+  openedAt = real;
+};
+
+/* butterfly no longer follows the finger */
+lure = function () {};
+
+/* secrets work once the flowers are open */
+const tapFlower = tap;
+tap = function (x, y) { clock - openedAt < 7.5 ? burst(x, y, 9, 70) : tapFlower(x, y); };
+
+/* small message under the fireworks */
+const oldEffects = effects;
+effects = function (dt) {
+  oldEffects(dt);
+  if (!party) return;
+  const w = innerWidth, y = innerHeight*.3 + min(110, w*.18)*.6 + 26;
+  fx.save();
+  fx.globalAlpha = ss(3, 4.5, party.t)*ss(14, 12, party.t);
+  fx.fillStyle = "#fff1ea"; fx.shadowColor = "#0a0a28"; fx.shadowBlur = 8;
+  fx.font = "italic 17px Georgia,serif"; fx.textAlign = "center"; fx.textBaseline = "middle";
+  MISS.forEach((line, i) => fx.fillText(line, w/2, y + i*25));
+  fx.restore();
+};
+
+/* pressing the button */
+$("open").onclick = () => {
+  openedAt = clock; $("gate").classList.add("off"); moon.classList.add("on");
+  setTimeout(() => $("gate").hidden = true, 900);
+  setTimeout(() => { $("days").classList.add("on"); $("foot").classList.add("on"); }, 5500);
+  if (audio) {                       // starts silently, then plays from the beginning after 2 seconds
+    audio.muted = true; audio.play().catch(() => {});
+    setTimeout(() => { audio.currentTime = 0; audio.muted = false; }, 2000);
+  }
+};
+</script>
 </html>
 
   
